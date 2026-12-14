@@ -7,6 +7,7 @@ use std::{
 };
 
 use axum::{body::Body, http::Request};
+use clap::Parser;
 use opentelemetry::{Value, trace::SpanKind};
 use opentelemetry_sdk::{
     error::OTelSdkError,
@@ -18,7 +19,7 @@ use tower::ServiceExt;
 use tracing_subscriber::{layer::SubscriberExt, registry};
 
 use super::*;
-use crate::Server;
+use crate::{Config, Server};
 
 const TRACE_ID: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
 const PARENT_SPAN_ID: &str = "00f067aa0ba902b7";
@@ -39,7 +40,12 @@ async fn exports_server_span_and_correlated_log() {
     let _guard = tracing::subscriber::set_default(subscriber);
 
     let root = tempfile::TempDir::new().unwrap();
-    let router = Server::router(root.path());
+    let config = Config::parse_from([
+        "aphid-server".as_ref(),
+        "--root".as_ref(),
+        root.path().as_os_str(),
+    ]);
+    let router = Server::router(&config);
     let request = Request::get("/missing?ref=x")
         .header("traceparent", format!("00-{TRACE_ID}-{PARENT_SPAN_ID}-01"))
         .header("x-forwarded-for", "203.0.113.7")

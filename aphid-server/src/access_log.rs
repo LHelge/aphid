@@ -2,7 +2,7 @@ use std::{net::SocketAddr, time::Instant};
 
 use axum::{
     body::{Body, HttpBody},
-    extract::{ConnectInfo, Request},
+    extract::{ConnectInfo, Request, State},
     http::{HeaderMap, Method, Version, header},
     middleware::Next,
     response::Response,
@@ -12,7 +12,7 @@ use opentelemetry_http::HeaderExtractor;
 use tracing::{Instrument, Span, field::Empty};
 use tracing_opentelemetry::OpenTelemetrySpanExt;
 
-use crate::server::HEALTHZ_PATH;
+use crate::{Config, server::HEALTHZ_PATH};
 
 /// Target of the per-request server span.
 pub(crate) const HTTP_SPAN_TARGET: &str = "aphid_server::http";
@@ -22,16 +22,25 @@ pub(crate) const ACCESS_LOG_TARGET: &str = "aphid_server::access";
 /// Per-request instrumentation: a server span (exported as an OTel span when
 /// OTLP is enabled) and one `info` access-log event inside it. Health checks
 /// get neither.
-pub struct AccessLog;
+#[derive(Debug, Clone, Copy)]
+pub struct AccessLog {
+    trusted_proxies: usize,
+}
 
 impl AccessLog {
-    /// axum middleware (use with `axum::middleware::from_fn`).
-    pub async fn middleware(request: Request, next: Next) -> Response {
+    pub fn new(config: &Config) -> Self {
+        Self {
+            trusted_proxies: config.trusted_proxies,
+        }
+    }
+
+    /// axum middleware (use with `axum::middleware::from_fn_with_state`).
+    pub async fn middleware(State(log): State<Self>, request: Request, next: Next) -> Response {
         if request.uri().path() == HEALTHZ_PATH {
             return next.run(request).await;
         }
 
-        let entry = AccessLogEntry::from_request(&request);
+        let entry = AccessLogEntry::from_request(&request, log.trusted_proxies);
         let span = entry.span(request.headers());
         let start = Instant::now();
         let response = next.run(request).instrument(span.clone()).await;
@@ -52,7 +61,7 @@ struct AccessLogEntry {
 }
 
 impl AccessLogEntry {
-    fn from_request(request: &Request) -> Self {
+    fn from_request(request: &Request, trusted_proxies: usize) -> Self {
         let headers = request.headers();
         let peer = request
             .extensions()
@@ -65,7 +74,7 @@ impl AccessLogEntry {
             version: request.version(),
             referrer: header_str(headers, header::REFERER),
             user_agent: header_str(headers, header::USER_AGENT),
-            client: forwarded_for(headers).or_else(|| peer.clone()),
+            client: forwarded_for(headers, trusted_proxies).or_else(|| peer.clone()),
             peer,
         }
     }
@@ -177,15 +186,26 @@ fn header_str(headers: &HeaderMap, name: header::HeaderName) -> Option<String> {
         .map(str::to_owned)
 }
 
-/// The original client: the left-most entry of `X-Forwarded-For`.
-fn forwarded_for(headers: &HeaderMap) -> Option<String> {
+/// The client address according to `X-Forwarded-For`, given how many
+/// trusted reverse proxies sit in front of the server.
+///
+/// Every proxy appends the address it received the request from, so only the
+/// last `trusted_proxies` entries were written by proxies we trust; anything
+/// further left is whatever the client chose to send. The client is the
+/// entry `trusted_proxies` places from the right, or the left-most one when
+/// the header is shorter than that. With no trusted proxy the header is
+/// ignored.
+fn forwarded_for(headers: &HeaderMap, trusted_proxies: usize) -> Option<String> {
     headers
         .get_all("x-forwarded-for")
         .iter()
+        .rev()
         .filter_map(|v| v.to_str().ok())
-        .flat_map(|v| v.split(','))
+        .flat_map(|v| v.rsplit(','))
         .map(str::trim)
-        .find(|v| !v.is_empty())
+        .filter(|v| !v.is_empty())
+        .take(trusted_proxies)
+        .last()
         .map(str::to_owned)
 }
 
@@ -193,16 +213,39 @@ fn forwarded_for(headers: &HeaderMap) -> Option<String> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn forwarded_for_takes_left_most_entry() {
+    fn headers() -> HeaderMap {
         let mut headers = HeaderMap::new();
-        headers.insert("x-forwarded-for", "203.0.113.7, 10.0.0.1".parse().unwrap());
-        headers.append("x-forwarded-for", "10.0.0.2".parse().unwrap());
-        assert_eq!(forwarded_for(&headers).as_deref(), Some("203.0.113.7"));
+        headers.insert(
+            "x-forwarded-for",
+            "198.51.100.9, 203.0.113.7".parse().unwrap(),
+        );
+        headers.append("x-forwarded-for", "10.0.0.1".parse().unwrap());
+        headers
+    }
+
+    #[test]
+    fn forwarded_for_counts_trusted_proxies_from_the_right() {
+        let headers = headers();
+        assert_eq!(forwarded_for(&headers, 1).as_deref(), Some("10.0.0.1"));
+        assert_eq!(forwarded_for(&headers, 2).as_deref(), Some("203.0.113.7"));
+        assert_eq!(forwarded_for(&headers, 3).as_deref(), Some("198.51.100.9"));
+    }
+
+    #[test]
+    fn forwarded_for_shorter_than_the_proxy_chain_takes_the_left_most() {
+        assert_eq!(
+            forwarded_for(&headers(), 9).as_deref(),
+            Some("198.51.100.9")
+        );
+    }
+
+    #[test]
+    fn forwarded_for_is_ignored_without_trusted_proxies() {
+        assert_eq!(forwarded_for(&headers(), 0), None);
     }
 
     #[test]
     fn forwarded_for_absent() {
-        assert_eq!(forwarded_for(&HeaderMap::new()), None);
+        assert_eq!(forwarded_for(&HeaderMap::new(), 1), None);
     }
 }
