@@ -89,11 +89,15 @@ impl Favicon {
             reason: e.to_string(),
         })?;
 
-        let tree = resvg::usvg::Tree::from_str(&svg_data, &resvg::usvg::Options::default())
-            .map_err(|e| Error::Favicon {
-                path: path.to_path_buf(),
-                reason: format!("failed to parse SVG: {e}"),
-            })?;
+        let tree = resvg::usvg::Tree::from_str(
+            &svg_data,
+            &resvg::usvg::Options::default(),
+            &resvg::usvg::Resolvers::default(),
+        )
+        .map_err(|e| Error::Favicon {
+            path: path.to_path_buf(),
+            reason: format!("failed to parse SVG: {e}"),
+        })?;
 
         let svg_size = tree.size();
         let target = 512_f32;
