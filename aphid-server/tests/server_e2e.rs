@@ -31,6 +31,10 @@ impl TestServer {
             .env_remove("APHID_ROOT")
             .env_remove("APHID_LOG_FORMAT")
             .env_remove("APHID_LOG_LEVEL")
+            .env_remove("APHID_CACHE_CONTROL")
+            .env_remove("APHID_TRUSTED_PROXIES")
+            .env_remove("APHID_IDLE_TIMEOUT")
+            .env_remove("APHID_SHUTDOWN_TIMEOUT")
             .env_remove("RUST_LOG");
         if !env.iter().any(|(k, _)| *k == "APHID_ROOT") {
             cmd.arg("--root").arg(root);
@@ -527,7 +531,8 @@ async fn logs_one_event_per_request() {
     assert_eq!(missing["status"], 404);
     assert_eq!(missing["referrer"], "https://example.com/posts/");
     assert_eq!(missing["user_agent"], "test-agent/1.0");
-    assert_eq!(missing["client"], "203.0.113.7");
+    // One trusted proxy by default: the right-most entry is the one it wrote.
+    assert_eq!(missing["client"], "10.0.0.1");
     assert!(missing["duration_ms"].as_f64().unwrap() >= 0.0);
 
     let ok = server.wait_for_access("/data.txt");
@@ -661,4 +666,353 @@ fn sigint_exits_zero() {
     let mut server = TestServer::start(&root);
     server.signal("-INT");
     assert!(server.wait_exit().success());
+}
+
+#[tokio::test]
+async fn client_address_counts_trusted_proxies() {
+    let (_tmp, root) = site();
+    for (proxies, client_address) in [("2", "203.0.113.7"), ("0", "127.0.0.1")] {
+        let server = TestServer::start_with(
+            &root,
+            &["--log-format", "json", "--trusted-proxies", proxies],
+            &[],
+        );
+        client()
+            .get(server.url("/data.txt"))
+            .header("x-forwarded-for", "198.51.100.9, 203.0.113.7, 10.0.0.1")
+            .send()
+            .await
+            .unwrap();
+        let entry = server.wait_for_access("/data.txt");
+        assert_eq!(entry["client"], client_address, "{proxies} proxies");
+    }
+}
+
+#[tokio::test]
+async fn does_not_compress_already_compressed_formats() {
+    let (_tmp, root) = site();
+    let blob = "0123456789".repeat(500);
+    for name in ["font.woff2", "paper.pdf", "clip.mp4", "bundle.zip"] {
+        std::fs::write(root.join(name), &blob).unwrap();
+    }
+    let server = TestServer::start(&root);
+
+    for name in ["font.woff2", "paper.pdf", "clip.mp4", "bundle.zip"] {
+        let res = client()
+            .get(server.url(&format!("/{name}")))
+            .header(header::ACCEPT_ENCODING, "gzip, br")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::OK, "{name}");
+        assert!(
+            !res.headers().contains_key(header::CONTENT_ENCODING),
+            "{name}"
+        );
+        assert_eq!(
+            res.headers()[header::CONTENT_LENGTH],
+            blob.len().to_string(),
+            "{name}"
+        );
+        assert_eq!(res.headers()[header::ACCEPT_RANGES], "bytes", "{name}");
+    }
+}
+
+#[tokio::test]
+async fn sends_cache_control_with_files_only() {
+    let (_tmp, root) = site();
+    let server = TestServer::start(&root);
+
+    let res = client().get(server.url("/")).send().await.unwrap();
+    assert_eq!(res.headers()[header::CACHE_CONTROL], "no-cache");
+    let etag = res.headers()[header::ETAG].clone();
+
+    let res = client()
+        .get(server.url("/"))
+        .header(header::IF_NONE_MATCH, etag)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::NOT_MODIFIED);
+    assert_eq!(res.headers()[header::CACHE_CONTROL], "no-cache");
+
+    for path in ["/nope", "/posts", "/healthz"] {
+        let res = client().get(server.url(path)).send().await.unwrap();
+        assert!(!res.headers().contains_key(header::CACHE_CONTROL), "{path}");
+    }
+}
+
+#[tokio::test]
+async fn cache_control_is_configurable() {
+    let (_tmp, root) = site();
+
+    let server = TestServer::start_with(&root, &["--cache-control", "public, max-age=600"], &[]);
+    let res = client().get(server.url("/style.css")).send().await.unwrap();
+    assert_eq!(res.headers()[header::CACHE_CONTROL], "public, max-age=600");
+    drop(server);
+
+    // An empty value turns the header off.
+    let server = TestServer::start_with(&root, &[], &[("APHID_CACHE_CONTROL", "")]);
+    let res = client().get(server.url("/style.css")).send().await.unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    assert!(!res.headers().contains_key(header::CACHE_CONTROL));
+}
+
+#[tokio::test]
+async fn sends_nosniff_and_utf8_charset() {
+    let (_tmp, root) = site_with_404();
+    std::fs::write(root.join("photo.png"), "not really a png").unwrap();
+    let server = TestServer::start(&root);
+
+    for (path, content_type) in [
+        ("/", "text/html; charset=utf-8"),
+        ("/style.css", "text/css; charset=utf-8"),
+        ("/data.txt", "text/plain; charset=utf-8"),
+        ("/photo.png", "image/png"),
+        ("/nope", "text/html; charset=utf-8"),
+    ] {
+        let res = client().get(server.url(path)).send().await.unwrap();
+        assert_eq!(res.headers()[header::CONTENT_TYPE], content_type, "{path}");
+        assert_eq!(
+            res.headers()[header::X_CONTENT_TYPE_OPTIONS],
+            "nosniff",
+            "{path}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn not_found_page_is_sent_precompressed() {
+    let (_tmp, root) = site_with_404();
+    // Not real brotli/gzip: the server must send the files untouched.
+    std::fs::write(root.join("404.html.br"), "BR 404").unwrap();
+    std::fs::write(root.join("404.html.gz"), "GZ 404").unwrap();
+    let server = TestServer::start(&root);
+
+    for (accept, encoding, body) in [
+        ("gzip, br", "br", "BR 404"),
+        ("gzip", "gzip", "GZ 404"),
+        ("br;q=0.1, gzip", "gzip", "GZ 404"),
+    ] {
+        let res = client()
+            .get(server.url("/nope"))
+            .header(header::ACCEPT_ENCODING, accept)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND, "{accept}");
+        assert_eq!(
+            res.headers()[header::CONTENT_ENCODING],
+            encoding,
+            "{accept}"
+        );
+        assert_eq!(res.headers()[header::VARY], "accept-encoding", "{accept}");
+        assert_eq!(res.headers()[header::CONTENT_LENGTH], "6", "{accept}");
+        assert_eq!(res.text().await.unwrap(), body, "{accept}");
+    }
+
+    let res = client().get(server.url("/nope")).send().await.unwrap();
+    assert!(!res.headers().contains_key(header::CONTENT_ENCODING));
+    assert_eq!(res.text().await.unwrap(), "<h1>custom not found</h1>");
+}
+
+#[tokio::test]
+async fn hidden_files_are_not_served() {
+    let (_tmp, root) = site_with_404();
+    let write = |rel: &str, body: &str| {
+        let p = root.join(rel);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, body).unwrap();
+    };
+    write(".env", "TOP SECRET");
+    write(".git/config", "TOP SECRET");
+    write("posts/.htpasswd", "TOP SECRET");
+    write(
+        ".well-known/security.txt",
+        "Contact: mailto:security@example.com",
+    );
+    let server = TestServer::start(&root);
+
+    for target in [
+        "/.env",
+        "/.git/config",
+        "/posts/.htpasswd",
+        "/%2Eenv",
+        "/%2egit/config",
+        "/posts%2F.htpasswd",
+        "/.git",
+    ] {
+        let (status, head, body) = server.raw(target);
+        assert_eq!(status, 404, "{target}: {head}");
+        assert!(!body.contains("TOP SECRET"), "{target} leaked the file");
+    }
+
+    let (status, _, body) = server.raw("/.well-known/security.txt");
+    assert_eq!(status, 200);
+    assert!(body.starts_with("Contact:"));
+}
+
+#[tokio::test]
+async fn overlong_paths_are_not_found_rather_than_errors() {
+    let (_tmp, root) = site();
+    let server = TestServer::start(&root);
+    for target in [
+        format!("/{}", "a".repeat(300)),
+        format!("/posts/{}/", "a".repeat(254)),
+        "/ab".repeat(2000),
+    ] {
+        let mut stream = TcpStream::connect(server.addr).unwrap();
+        write!(
+            stream,
+            "GET {target} HTTP/1.1\r\nHost: test\r\nAccept-Encoding: br\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        let mut out = String::new();
+        stream.read_to_string(&mut out).unwrap();
+        assert!(
+            out.starts_with("HTTP/1.1 404 "),
+            "{} bytes: {}",
+            target.len(),
+            out.lines().next().unwrap_or_default()
+        );
+    }
+}
+
+/// Without `TCP_NODELAY` every response after the first on a connection
+/// waits about 40 ms for the client's delayed ACK of its headers.
+#[tokio::test]
+async fn responses_on_a_reused_connection_are_not_delayed() {
+    let (_tmp, root) = site();
+    let server = TestServer::start(&root);
+    let client = client();
+    client.get(server.url("/data.txt")).send().await.unwrap();
+
+    let requests = 10;
+    let start = Instant::now();
+    for _ in 0..requests {
+        let res = client.get(server.url("/data.txt")).send().await.unwrap();
+        assert_eq!(res.text().await.unwrap(), "0123456789");
+    }
+    let elapsed = start.elapsed();
+    assert!(
+        elapsed < Duration::from_millis(200),
+        "{requests} requests took {elapsed:?}"
+    );
+}
+
+/// Whether the server has closed `stream` (EOF or reset), within `wait`.
+fn closed_within(stream: &mut TcpStream, wait: Duration) -> bool {
+    stream.set_read_timeout(Some(wait)).unwrap();
+    let mut buf = [0u8; 1024];
+    loop {
+        match stream.read(&mut buf) {
+            Ok(0) => return true,
+            Ok(_) => {}
+            Err(err)
+                if matches!(
+                    err.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                return false;
+            }
+            Err(_) => return true,
+        }
+    }
+}
+
+#[test]
+fn closes_connections_that_never_complete_a_request() {
+    let (_tmp, root) = site();
+    let server = TestServer::start_with(&root, &["--idle-timeout", "1"], &[]);
+
+    let mut silent = TcpStream::connect(server.addr).unwrap();
+    let mut partial = TcpStream::connect(server.addr).unwrap();
+    write!(partial, "GET / HTTP/1.1\r\nHost: test\r\n").unwrap();
+    let mut idle = TcpStream::connect(server.addr).unwrap();
+    write!(idle, "GET /healthz HTTP/1.1\r\nHost: test\r\n\r\n").unwrap();
+
+    for (name, stream) in [
+        ("silent", &mut silent),
+        ("partial headers", &mut partial),
+        ("idle keep-alive", &mut idle),
+    ] {
+        assert!(
+            closed_within(stream, Duration::from_secs(5)),
+            "{name} connection still open"
+        );
+    }
+}
+
+#[test]
+fn keeps_idle_connections_within_the_timeout() {
+    let (_tmp, root) = site();
+    let server = TestServer::start(&root);
+    let mut idle = TcpStream::connect(server.addr).unwrap();
+    write!(idle, "GET /healthz HTTP/1.1\r\nHost: test\r\n\r\n").unwrap();
+    assert!(!closed_within(&mut idle, Duration::from_millis(1500)));
+    write!(idle, "GET /healthz HTTP/1.1\r\nHost: test\r\n\r\n").unwrap();
+    let mut buf = [0u8; 12];
+    idle.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    idle.read_exact(&mut buf).unwrap();
+    assert_eq!(&buf, b"HTTP/1.1 200");
+}
+
+#[test]
+fn closes_connections_whose_client_stopped_reading() {
+    let (_tmp, root) = site();
+    let size = 64 * 1024 * 1024;
+    std::fs::write(root.join("big.bin"), vec![b'x'; size]).unwrap();
+    let server = TestServer::start_with(&root, &["--idle-timeout", "1"], &[]);
+
+    let mut stream = TcpStream::connect(server.addr).unwrap();
+    write!(stream, "GET /big.bin HTTP/1.1\r\nHost: test\r\n\r\n").unwrap();
+    let mut first = [0u8; 1024];
+    stream.read_exact(&mut first).unwrap();
+
+    // Stop reading for longer than the timeout: the socket buffers fill up,
+    // the write stalls and the server gives up on the connection.
+    std::thread::sleep(Duration::from_secs(3));
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let mut rest = Vec::new();
+    let _ = stream.read_to_end(&mut rest);
+    assert!(
+        first.len() + rest.len() < size,
+        "the whole file arrived although the client stalled"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn shutdown_does_not_wait_forever_for_a_stalled_client() {
+    let (_tmp, root) = site();
+    let mut server = TestServer::start_with(
+        &root,
+        &["--log-format", "json", "--shutdown-timeout", "1"],
+        &[],
+    );
+    let mut partial = TcpStream::connect(server.addr).unwrap();
+    write!(partial, "GET / HTTP/1.1\r\nHost: test\r\n").unwrap();
+    // A completed request guarantees the server has accepted `partial` too.
+    let (status, _, _) = server.raw("/");
+    assert_eq!(status, 200);
+
+    let start = Instant::now();
+    server.signal("-TERM");
+    assert!(server.wait_exit().success());
+    let elapsed = start.elapsed();
+    assert!(
+        elapsed >= Duration::from_millis(900) && elapsed < Duration::from_secs(5),
+        "exited after {elapsed:?}"
+    );
+    assert!(
+        server
+            .lines
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|l| l.contains("shutdown timeout reached"))
+    );
 }

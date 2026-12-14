@@ -3,8 +3,10 @@
 //! reverse proxy.
 
 mod access_log;
+mod compression;
 mod config;
 mod error;
+mod headers;
 mod not_found;
 mod server;
 mod telemetry;
