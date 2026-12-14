@@ -1,0 +1,10 @@
+# Configuration for `cargo audit` (run by the audit job in .github/workflows/ci.yml).
+
+[advisories]
+ignore = [
+    # noyalib, pulled in by serde_yml: resource limits are not enforced when
+    # parsing YAML, so hostile input can exhaust memory. aphid only parses the
+    # frontmatter of the site author's own files, and serde_yml has no release
+    # that moves to a fixed noyalib. Drop this entry when serde_yml is replaced.
+    "RUSTSEC-2026-0333",
+]

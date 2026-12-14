@@ -21,6 +21,12 @@ COPY dist /site
 
 The image is `scratch` plus the binary (no shell, no CA bundle). It runs as the non-root user `65532`, listens on port 8080 and serves `/site`. Image tags follow aphid's releases (`0.6.0`, `0.6`, `latest`); pin an exact version.
 
+Each image carries a signed build provenance attestation, which shows it was built by aphid's release workflow from the tagged commit. To check one with the GitHub CLI:
+
+```sh
+gh attestation verify oci://ghcr.io/lhelge/aphid-server:<version> --owner LHelge
+```
+
 # What it serves
 
 - Files from the root, with `index.html` for directories, content types by extension, `ETag`/`Last-Modified` revalidation (`304 Not Modified`) and byte-range requests.
