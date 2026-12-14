@@ -259,9 +259,10 @@ jobs:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: cargo publish
 
-  # The docs image is built on this release's aphid-server image, so on a tag
-  # it waits for server-image. On a manual run (no tag) server-image is
-  # skipped and the docs build on the version already released.
+  # The docs image is built on aphid-server:latest, which on a tag is this
+  # release's image, so it waits for server-image. On a manual run (no tag)
+  # server-image is skipped and the docs build on the latest release there is.
+  # A pre-release tag does not move `latest`.
   docs:
     name: Deploy docs
     needs: [ci, server-image]

@@ -1,7 +1,8 @@
 name: Docs
 
-# Builds https://aphid.lhelge.se with aphid, packs it into an aphid-server image
-# (docs/Dockerfile), pushes ghcr.io/lhelge/aphid-docs and deploys its digest to
+# Builds https://aphid.lhelge.se with aphid, packs it into an image on top of
+# the latest aphid-server release (docs/Dockerfile), pushes
+# ghcr.io/lhelge/aphid-docs and deploys its digest to
 # hoster with hoster's deploy action (OIDC-authenticated, no secret). The
 # stack file is docs/hoster/aphid-docs.stack.toml.
 #
@@ -45,12 +46,6 @@ jobs:
       - name: Build docs with aphid
         run: cargo run --release -- --config docs/aphid.toml build --output docs/dist --precompress
 
-      # The docs run on the aphid-server release they document. On a manual run
-      # from main this is the version in Cargo.toml, which must be released.
-      - name: Determine aphid-server version
-        id: version
-        run: echo "aphid_server=$(grep -m1 '^version' aphid-server/Cargo.toml | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
-
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -69,14 +64,15 @@ jobs:
             type=sha
 
       # docs/Dockerfile only copies files onto a multi-arch base image, so both
-      # platforms build without emulation and the image fits any VPS.
+      # platforms build without emulation and the image fits any VPS. `pull`
+      # makes sure `aphid-server:latest` is the current one, not a cached copy.
       - id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: docs
           push: true
           platforms: linux/amd64,linux/arm64
-          build-args: APHID_SERVER_VERSION=${{ steps.version.outputs.aphid_server }}
+          pull: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 
