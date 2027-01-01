@@ -22,6 +22,7 @@ tags:
 | `description` | | Short site description — used as Atom `<subtitle>` and RSS `<channel><description>` |
 | `source_dir` | `"content"` | Root of the Markdown content tree |
 | `static_dir` | `"static"` | User static files copied to the output's `static/` directory |
+| `include_dir` | `"includes"` | Markdown files that pages put in with `![[file.md]]`. They are neither pages nor copied to the output — see [[markdown#includes]] |
 | `theme_dir` | *(embedded)* | Path to a custom theme directory |
 | `wiki_categories` | `[]` | Structured list of wiki categories with optional metadata — see [Wiki category order](#wiki-category-order) |
 | `wiki_default_category` | `"Other"` | Display name for wiki pages without an explicit `category` in frontmatter. Surfaces both as the page's own category label and as the heading for the catch-all group on the wiki index |

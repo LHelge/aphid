@@ -65,6 +65,7 @@ Top-level fields used in content:
 - `description` — used in feeds and SEO.
 - `source_dir` — content root (default `content`).
 - `static_dir` — static files root (default `static`).
+- `include_dir` — Markdown files for `![[file.md]]` (default `includes`).
 - `theme_dir` — theme directory (optional, defaults to the bundled theme).
 - `wiki_categories` — array-of-tables `[[wiki_categories]]` with `name` (required), `description` (optional), `icon` (optional — root-relative URL path, e.g. `"/static/category/foo.svg"`).
 - `wiki_default_category` — fallback category name (default `"Other"`).
@@ -126,6 +127,14 @@ The alt text becomes the SVG's accessible name and the title becomes a `<figcapt
 Only `.svg` files under `/static/` can be inlined; a missing or invalid file fails
 `aphid build`. Without `#inline`, an SVG stays a normal `<img>`. Style inlined drawings
 through classes, not ids — aphid prefixes every id per instance.
+
+## Includes
+
+`![[generated/codes.md]]` on a line of its own is replaced by the Markdown in that file,
+looked up in `include_dir` (default `includes/`). Use it for generated text such as tables
+from source code. The included text behaves as if written in the page, wiki-links and
+headings included. It has no frontmatter and can't include another file. A missing file
+fails `aphid build`. Don't edit an included file that a tool generates; change its source.
 
 ## Supported markdown extensions
 

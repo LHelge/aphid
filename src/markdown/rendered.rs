@@ -1,6 +1,6 @@
 use crate::content::{
-    BlogFrontmatter, HomePage, NotFoundPage, Page, PageFrontmatter, Site, Slug, WikiFrontmatter,
-    WikiIntroPage,
+    BlogFrontmatter, HomePage, IncludeProblem, NotFoundPage, Page, PageFrontmatter, Site, Slug,
+    WikiFrontmatter, WikiIntroPage,
 };
 
 use super::{InlineSvgProblem, Rendered};
@@ -40,6 +40,7 @@ impl<'a> RenderedSite<'a> {
         wiki_intro: Option<(&'a WikiIntroPage, Rendered)>,
     ) -> Self {
         let diagnostics = Diagnostics::collect(
+            site,
             &blog,
             &wiki,
             &pages,
@@ -92,19 +93,22 @@ impl<'a> RenderedSite<'a> {
     }
 }
 
-/// Build-time signals collected during pass 1: broken wiki-links and
-/// images marked for SVG inlining that couldn't be inlined. Future passes
+/// Build-time signals collected during pass 1: broken wiki-links, images
+/// marked for SVG inlining that couldn't be inlined, and includes that failed. Future passes
 /// (orphan pages, etc.) can extend this without changing the renderer's
 /// interface.
 #[derive(Debug, Clone, Default)]
 pub struct Diagnostics {
     pub broken_wiki_links: Vec<BrokenWikiLink>,
     pub broken_inline_svgs: Vec<BrokenInlineSvg>,
+    pub broken_includes: Vec<BrokenInclude>,
 }
 
 impl Diagnostics {
     pub fn is_empty(&self) -> bool {
-        self.broken_wiki_links.is_empty() && self.broken_inline_svgs.is_empty()
+        self.broken_wiki_links.is_empty()
+            && self.broken_inline_svgs.is_empty()
+            && self.broken_includes.is_empty()
     }
 
     /// The `build` policy: any diagnostic is fatal. Returns
@@ -119,6 +123,7 @@ impl Diagnostics {
     }
 
     fn collect(
+        site: &Site,
         blog: &[(&Page<BlogFrontmatter>, Rendered)],
         wiki: &[(&Page<WikiFrontmatter>, Rendered)],
         pages: &[(&Page<PageFrontmatter>, Rendered)],
@@ -175,6 +180,7 @@ impl Diagnostics {
         Self {
             broken_wiki_links,
             broken_inline_svgs,
+            broken_includes: site.broken_includes.clone(),
         }
     }
 }
@@ -200,6 +206,15 @@ impl std::fmt::Display for Diagnostics {
                 ));
             }
         }
+        if !self.broken_includes.is_empty() {
+            sections.push("files could not be included:".to_owned());
+            for include in &self.broken_includes {
+                sections.push(format!(
+                    "  - page \"{}\" includes \"{}\": {}",
+                    include.source, include.target, include.problem
+                ));
+            }
+        }
         write!(f, "{}", sections.join("\n"))
     }
 }
@@ -211,6 +226,15 @@ pub struct BrokenInlineSvg {
     /// The image URL as written in the page.
     pub src: String,
     pub problem: InlineSvgProblem,
+}
+
+/// One `![[file.md]]` that couldn't be included.
+#[derive(Debug, Clone)]
+pub struct BrokenInclude {
+    pub source: DiagnosticSource,
+    /// The target as written in the page.
+    pub target: String,
+    pub problem: IncludeProblem,
 }
 
 /// One unresolved `[[wiki-link]]` found during pass 1.

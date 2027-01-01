@@ -317,6 +317,13 @@ span.inline-svg {
     cursor: help;
 }
 
+/* An include that failed (serve mode) */
+.include.broken {
+    color: #c0392b;
+    border-bottom: 1px dashed #c0392b;
+    cursor: help;
+}
+
 /* Markdown alerts */
 .markdown-alert {
     border-left: 4px solid;

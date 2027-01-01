@@ -33,6 +33,7 @@ If the connection drops (e.g. you restart the server), the script retries every 
 The watcher rebuilds whenever any of these change:
 
 - Files under `source_dir/` — your blog posts, wiki pages, and standalone pages.
+- Files under `include_dir/` — Markdown that pages put in with `![[file.md]]`.
 - Files under `theme_dir/` — templates, theme static files, `theme.toml`.
 - The config file (`aphid.toml`) itself.
 

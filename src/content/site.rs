@@ -5,11 +5,12 @@ use std::{fs, io};
 use serde::de::DeserializeOwned;
 
 use super::frontmatter::{self, BlogFrontmatter, PageFrontmatter, WikiFrontmatter};
+use super::include::Includer;
 use super::page::{Page, PageKind, PageView};
 use super::slug::Slug;
 use crate::Error;
 use crate::config::Config;
-use crate::markdown::wikilinks::extract_wiki_links;
+use crate::markdown::{BrokenInclude, DiagnosticSource, extract_wiki_links};
 
 /// Optional home-page content loaded from `content/home.md`. Renders into
 /// the `home.html` template's body slot, between any hero and the blog
@@ -111,6 +112,8 @@ pub struct Site {
     pub tag_index: HashMap<String, Vec<Slug>>,
     /// Target slug → slugs of pages that link to it via `[[…]]`.
     pub backlinks: HashMap<Slug, Vec<Slug>>,
+    /// Includes (`![[file.md]]`) that failed while the site was loaded.
+    pub broken_includes: Vec<BrokenInclude>,
 }
 
 struct SitePages<'a> {
@@ -249,9 +252,9 @@ impl Site {
         let mut pages = load_dir(&src.join("pages"), |_: &PageFrontmatter, path: &Path| {
             stem(path)
         })?;
-        let home = HomePage::load(&src.join("home.md"))?;
-        let not_found = NotFoundPage::load(&src.join("404.md"))?;
-        let wiki_intro = WikiIntroPage::load(&src.join("wiki.md"))?;
+        let mut home = HomePage::load(&src.join("home.md"))?;
+        let mut not_found = NotFoundPage::load(&src.join("404.md"))?;
+        let mut wiki_intro = WikiIntroPage::load(&src.join("wiki.md"))?;
 
         for page in &mut wiki {
             if page.frontmatter.title.is_empty() {
@@ -265,11 +268,58 @@ impl Site {
 
         blog.sort();
 
+        let broken_includes = Self::expand_includes(
+            &Includer::new(&config),
+            blog.iter_mut()
+                .map(|p| (DiagnosticSource::Page(p.slug.clone()), &mut p.body))
+                .chain(
+                    wiki.iter_mut()
+                        .map(|p| (DiagnosticSource::Page(p.slug.clone()), &mut p.body)),
+                )
+                .chain(
+                    pages
+                        .iter_mut()
+                        .map(|p| (DiagnosticSource::Page(p.slug.clone()), &mut p.body)),
+                )
+                .chain(home.as_mut().map(|h| (DiagnosticSource::Home, &mut h.body)))
+                .chain(
+                    not_found
+                        .as_mut()
+                        .map(|n| (DiagnosticSource::NotFound, &mut n.body)),
+                )
+                .chain(
+                    wiki_intro
+                        .as_mut()
+                        .map(|w| (DiagnosticSource::WikiIntro, &mut w.body)),
+                ),
+        );
+
         let mut site = Self::from_parts(config, blog, wiki, pages)?;
         site.home = home;
         site.not_found = not_found;
         site.wiki_intro = wiki_intro;
+        site.broken_includes = broken_includes;
         Ok(site)
+    }
+
+    /// Put the included files into every body. This comes before
+    /// [`Site::from_parts`], so the backlinks also cover the included text.
+    fn expand_includes<'b>(
+        includer: &Includer,
+        bodies: impl Iterator<Item = (DiagnosticSource, &'b mut String)>,
+    ) -> Vec<BrokenInclude> {
+        bodies
+            .flat_map(|(source, body)| {
+                includer
+                    .expand(body)
+                    .into_iter()
+                    .map(move |error| BrokenInclude {
+                        source: source.clone(),
+                        target: error.target,
+                        problem: error.problem,
+                    })
+            })
+            .collect()
     }
 
     /// Build a fully-indexed `Site` from pre-loaded page vectors. The optional
@@ -295,6 +345,7 @@ impl Site {
             slug_index,
             tag_index,
             backlinks,
+            broken_includes: Vec::new(),
         })
     }
 
@@ -507,6 +558,7 @@ mod tests {
             slug_index,
             tag_index: HashMap::new(),
             backlinks: HashMap::new(),
+            broken_includes: Vec::new(),
         };
 
         assert_eq!(

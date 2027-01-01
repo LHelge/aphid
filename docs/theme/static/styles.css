@@ -394,8 +394,9 @@ a:hover {
   border-radius: var(--radius);
 }
 
-/* ── Broken wiki-links (serve mode) ─────────────────────────────────────── */
-.wikilink.broken {
+/* ── Broken links and includes (serve mode) ─────────────────────────────────────── */
+.wikilink.broken,
+.include.broken {
   color: var(--red);
   border-bottom: 1px dashed var(--red);
 }

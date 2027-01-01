@@ -22,6 +22,7 @@ These work out of the box:
 | [Link](https://example.com) | `[text](url)` |
 | Image | `![alt](url)` |
 | Inline SVG | `![alt](/static/x.svg#inline)` — see [[#inline-svg-images]] |
+| Include | `![[file.md]]` on a line of its own — see [[#includes]] |
 | Blockquote | `> text` |
 | Unordered list | `- item` or `* item` |
 | Ordered list | `1. item` |
@@ -144,6 +145,36 @@ Here is a rendered example using an image from the wiki's static directory:
 ![A cute aphid](/static/wiki/cute_aphid.png)
 
 The build step copies `static_dir` into the output's `static/` directory, so the same path works in both serve and build modes. Theme static files are merged into the same `/static/` namespace — see [[themes]] for precedence rules.
+
+# Includes
+
+Put the Markdown of another file into a page with `![[file.md]]` on a line of its own. It is meant for text that a tool generates, such as a table of error codes from your source code, so that nobody has to keep a copy up to date by hand:
+
+```markdown
+# Error codes
+
+The device answers with one of these codes.
+
+![[generated/error-codes.md]]
+```
+
+The file is looked up in your `include_dir` (default `includes/`, next to `aphid.toml`), not in `content/`. The files there are not pages of their own, and they are not copied to the output.
+
+aphid replaces the line while it loads the page, before it does anything else. The included text therefore behaves as if you had written it in the page: [[wiki-links]] resolve and count as backlinks, headings get ids and appear in the table of contents, and code is highlighted.
+
+- **Plain Markdown only.** An included file has no frontmatter, and it can't include another file.
+- **Whole files only.** `![[file.md#section]]` is an error.
+- **On a line of its own.** An include inside a sentence, a list, a quote or a table is an error. In a code block or code span it is just text.
+- **Only `.md`.** Any other embed, such as `![[photo.png]]`, is still an image.
+
+A missing file, or a path that leaves the include directory, fails `aphid build` and names the page and the file:
+
+```text
+files could not be included:
+  - page "errors" includes "generated/error-codes.md": file not found in the include directory
+```
+
+`aphid serve` logs the same problem as a warning and shows the path in a `<span class="include broken">`. When an included file changes on disk, the dev server rebuilds and reloads the page.
 
 # Inline SVG images
 

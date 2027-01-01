@@ -231,6 +231,14 @@ pub(crate) fn log_diagnostics(built: &BuiltSite) {
             "SVG image could not be inlined",
         );
     }
+    for include in &built.diagnostics.broken_includes {
+        tracing::warn!(
+            page = %include.source,
+            target = %include.target,
+            problem = %include.problem,
+            "file could not be included",
+        );
+    }
 }
 
 #[cfg(test)]

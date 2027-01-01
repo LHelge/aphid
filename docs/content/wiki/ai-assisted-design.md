@@ -293,7 +293,8 @@ Give it a responsive size, and style drawing parts through their classes:
 .inline-svg figcaption { font-size: 0.9em; text-align: center; }
 ```
 
-In `aphid serve`, an SVG that can't be inlined renders as `<span class="inline-svg broken">`.
+In `aphid serve`, an SVG that can't be inlined renders as `<span class="inline-svg broken">`,
+and an include that fails as `<span class="include broken">`.
 
 ## Mermaid diagrams
 
