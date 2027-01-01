@@ -149,7 +149,7 @@ fn blog_new_creates_post_with_todays_date() {
 
     aphid::new_blog_post(&config_path, "My Second Post").unwrap();
 
-    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let today = jiff::ZonedDateTime::now().date();
     let expected = site
         .join("content/blog")
         .join(format!("{today}_my-second-post.md"));

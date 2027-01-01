@@ -832,9 +832,9 @@ mod tests {
         assert_eq!(p.next_url.as_deref(), Some("/blog/page/3/"));
     }
 
-    fn blog_post_for_test(slug: &str, day: u32) -> Page<crate::content::BlogFrontmatter> {
+    fn blog_post_for_test(slug: &str, day: i8) -> Page<crate::content::BlogFrontmatter> {
         use crate::content::BlogFrontmatter;
-        use chrono::NaiveDate;
+        use jiff::civil::date;
         Page {
             slug: slug.into(),
             body: String::new(),
@@ -843,7 +843,7 @@ mod tests {
                 title: format!("Post {slug}"),
                 slug: slug.into(),
                 author: "T".into(),
-                created: NaiveDate::from_ymd_opt(2026, 1, day).unwrap(),
+                created: date(2026, 1, day),
                 updated: None,
                 image: None,
                 description: None,
@@ -960,11 +960,11 @@ mod tests {
 
     fn tagged_blog_post(
         slug: &str,
-        day: u32,
+        day: i8,
         tags: &[&str],
     ) -> Page<crate::content::BlogFrontmatter> {
         use crate::content::BlogFrontmatter;
-        use chrono::NaiveDate;
+        use jiff::civil::date;
         Page {
             slug: slug.into(),
             body: String::new(),
@@ -973,7 +973,7 @@ mod tests {
                 title: format!("Post {slug}"),
                 slug: slug.into(),
                 author: "T".into(),
-                created: NaiveDate::from_ymd_opt(2026, 1, day).unwrap(),
+                created: date(2026, 1, day),
                 updated: None,
                 image: None,
                 description: None,

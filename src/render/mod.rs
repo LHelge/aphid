@@ -340,9 +340,9 @@ mod tests {
         assert_eq!(chunks[2], &[7]);
     }
 
-    fn make_blog_post(slug: &str, year: i32, day: u32) -> Page<crate::content::BlogFrontmatter> {
+    fn make_blog_post(slug: &str, year: i16, day: i8) -> Page<crate::content::BlogFrontmatter> {
         use crate::content::BlogFrontmatter;
-        use chrono::NaiveDate;
+        use jiff::civil::date;
         use std::path::PathBuf;
         Page {
             slug: slug.into(),
@@ -352,7 +352,7 @@ mod tests {
                 title: format!("Post {slug}"),
                 slug: slug.into(),
                 author: "Tester".into(),
-                created: NaiveDate::from_ymd_opt(year, 1, day).unwrap(),
+                created: date(year, 1, day),
                 updated: None,
                 image: None,
                 description: None,
@@ -406,7 +406,7 @@ mod tests {
     #[test]
     fn blog_index_paginates_into_multiple_pages() {
         let blog: Vec<_> = (0..25)
-            .map(|i| make_blog_post(&format!("post-{i:02}"), 2026, (i % 28 + 1) as u32))
+            .map(|i| make_blog_post(&format!("post-{i:02}"), 2026, (i % 28 + 1) as i8))
             .collect();
         let mut config: Config = "title = \"T\"\nbase_url = \"http://x\"".parse().unwrap();
         config.posts_per_page = 10;
@@ -435,7 +435,7 @@ mod tests {
     #[test]
     fn blog_index_skips_pagination_when_under_limit() {
         let blog: Vec<_> = (0..3)
-            .map(|i| make_blog_post(&format!("post-{i:02}"), 2026, (i + 1) as u32))
+            .map(|i| make_blog_post(&format!("post-{i:02}"), 2026, (i + 1) as i8))
             .collect();
         let mut config: Config = "title = \"T\"\nbase_url = \"http://x\"".parse().unwrap();
         config.posts_per_page = 10;
@@ -458,7 +458,7 @@ mod tests {
     #[test]
     fn tag_pages_have_canonical_url_and_no_pagination() {
         let blog: Vec<_> = (0..12)
-            .map(|i| make_blog_post(&format!("post-{i:02}"), 2026, (i + 1) as u32))
+            .map(|i| make_blog_post(&format!("post-{i:02}"), 2026, (i + 1) as i8))
             .collect();
         let mut config: Config = "title = \"T\"\nbase_url = \"http://x\"".parse().unwrap();
         config.posts_per_page = 5;

@@ -148,7 +148,7 @@ mod tests {
     fn includes_blog_dates() {
         use crate::content::frontmatter::BlogFrontmatter;
         use crate::content::page::Page;
-        use chrono::NaiveDate;
+        use jiff::civil::date;
         use std::path::PathBuf;
 
         let config: crate::config::Config = "title = \"T\"\nbase_url = \"https://example.com\""
@@ -162,7 +162,7 @@ mod tests {
                 title: "Hello".into(),
                 slug: "hello".into(),
                 author: "A".into(),
-                created: NaiveDate::from_ymd_opt(2026, 1, 15).unwrap(),
+                created: date(2026, 1, 15),
                 updated: None,
                 image: None,
                 description: None,

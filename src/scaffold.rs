@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use chrono::Local;
+use jiff::ZonedDateTime;
 
 use crate::Error;
 use crate::agent::{self, AgentTool};
@@ -90,7 +90,7 @@ pub fn new_page(config_path: &Path, title: &str) -> Result<(), Error> {
 }
 
 fn write_blog_post(content_dir: &Path, title: &str) -> Result<PathBuf, Error> {
-    let date = Local::now().format("%Y-%m-%d");
+    let date = ZonedDateTime::now().date();
     let slug = Slug::from(title);
     let filename = format!("{date}_{slug}.md");
     let content = format!(
@@ -433,7 +433,7 @@ mod tests {
 
         new_blog_post(&config_path, "My New Post").unwrap();
 
-        let date = Local::now().format("%Y-%m-%d");
+        let date = ZonedDateTime::now().date();
         let expected = site_dir
             .join("content/blog")
             .join(format!("{date}_my-new-post.md"));
