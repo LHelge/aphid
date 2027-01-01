@@ -88,7 +88,7 @@ fn collect_entries(site: &Site) -> Vec<Entry> {
 }
 
 fn write_xml(entries: &[Entry]) -> Vec<u8> {
-    let mut writer = Writer::new_with_indent(Cursor::new(Vec::new()), b' ', 2);
+    let mut writer = Writer::new_with_indent(Cursor::new(Vec::new()), ' ', 2);
 
     writer
         .write_event(quick_xml::events::Event::Decl(BytesDecl::new(
