@@ -73,8 +73,8 @@ impl BuildOptions {
 /// Build the site into the given output directory, with default
 /// [`BuildOptions`].
 ///
-/// Broken `[[wiki-links]]` and SVG images that can't be inlined are fatal
-/// here: any diagnostics produced during pass 1 are converted into
+/// Broken `[[wiki-links]]`, SVG images that can't be inlined and includes that
+/// fail are fatal here: any diagnostics produced during pass 1 are converted into
 /// [`Error::Diagnostics`] before any output is written. The dev server applies a different policy — see
 /// [`serve`].
 pub async fn build(config_path: &Path, output_dir: &Path) -> Result<(), Error> {

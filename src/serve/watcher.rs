@@ -36,6 +36,7 @@ impl ContentWatcher {
         let dirs = [
             Some(&config.source_dir),
             Some(&config.static_dir),
+            Some(&config.include_dir),
             config.theme_dir.as_ref(),
         ];
         for dir in dirs.into_iter().flatten() {

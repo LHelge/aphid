@@ -36,8 +36,8 @@ pub enum Error {
     ThemeMissingTemplates { missing: Vec<String> },
     #[error("template render error: {0}")]
     Tera(#[from] tera::Error),
-    /// Pass-1 problems that `build` treats as fatal: broken wiki-links and
-    /// SVG images that could not be inlined.
+    /// Pass-1 problems that `build` treats as fatal: broken wiki-links, SVG
+    /// images that could not be inlined and includes that failed.
     #[error("{0}")]
     Diagnostics(Diagnostics),
     #[error("file watcher error: {0}")]

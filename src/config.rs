@@ -11,6 +11,10 @@ fn default_static_dir() -> PathBuf {
     PathBuf::from("static")
 }
 
+fn default_include_dir() -> PathBuf {
+    PathBuf::from("includes")
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct Author {
     pub name: String,
@@ -68,6 +72,10 @@ pub struct Config {
     pub theme_dir: Option<PathBuf>,
     #[serde(default = "default_static_dir")]
     pub static_dir: PathBuf,
+    /// Where `![[file.md]]` in a page finds its file. The files are neither
+    /// pages nor copied to the output.
+    #[serde(default = "default_include_dir")]
+    pub include_dir: PathBuf,
     #[serde(default)]
     pub authors: Vec<Author>,
     #[serde(default)]
@@ -184,6 +192,7 @@ impl Config {
     fn resolve_paths(&mut self, base: &Path) {
         Self::resolve_path(&mut self.source_dir, base);
         Self::resolve_path(&mut self.static_dir, base);
+        Self::resolve_path(&mut self.include_dir, base);
         Self::resolve_optional_path(&mut self.theme_dir, base);
         Self::resolve_optional_path(&mut self.favicon, base);
     }
@@ -206,6 +215,7 @@ mod tests {
         assert_eq!(cfg.source_dir, PathBuf::from("content"));
         assert!(cfg.theme_dir.is_none());
         assert_eq!(cfg.static_dir, PathBuf::from("static"));
+        assert_eq!(cfg.include_dir, PathBuf::from("includes"));
         assert!(cfg.authors.is_empty());
         assert!(cfg.socials.is_empty());
         assert!(cfg.wiki_categories.is_empty());
@@ -222,6 +232,7 @@ mod tests {
             source_dir = "src_content"
             theme_dir = "tmpl"
             static_dir = "assets"
+            include_dir = "fragments"
             feed_limit = 5
             posts_per_page = 3
 
@@ -241,6 +252,7 @@ mod tests {
         assert_eq!(cfg.source_dir, PathBuf::from("src_content"));
         assert_eq!(cfg.theme_dir, Some(PathBuf::from("tmpl")));
         assert_eq!(cfg.static_dir, PathBuf::from("assets"));
+        assert_eq!(cfg.include_dir, PathBuf::from("fragments"));
         assert_eq!(cfg.authors.len(), 2);
         assert_eq!(cfg.authors[0].name, "Alice");
         assert_eq!(

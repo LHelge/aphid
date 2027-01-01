@@ -13,7 +13,9 @@ pub use external_links::rewrite_external_links;
 pub use highlight::Highlighter;
 pub use inline_svg::{InlineSvgError, InlineSvgProblem, SvgInliner};
 pub use relative_urls::rewrite_relative_urls;
-pub use rendered::{BrokenInlineSvg, BrokenWikiLink, DiagnosticSource, Diagnostics, RenderedSite};
+pub use rendered::{
+    BrokenInclude, BrokenInlineSvg, BrokenWikiLink, DiagnosticSource, Diagnostics, RenderedSite,
+};
 pub use wikilinks::{WikiLinkRef, extract_wiki_links, rewrite_wiki_links};
 
 use std::sync::LazyLock;
@@ -38,7 +40,7 @@ pub(crate) fn render_html(events: Vec<pulldown_cmark::Event<'_>>) -> String {
     output
 }
 
-fn markdown_options() -> Options {
+pub(crate) fn markdown_options() -> Options {
     let mut options = Options::empty();
     options.insert(Options::ENABLE_TABLES);
     options.insert(Options::ENABLE_FOOTNOTES);
