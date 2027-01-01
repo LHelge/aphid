@@ -71,7 +71,7 @@ impl RootArtifact for RssFeed {
 fn write_atom(site: &Site, entries: &[(&Page<BlogFrontmatter>, &Rendered)]) -> Vec<u8> {
     let feed_url: String = site.config.absolute_url("/feed.xml").into();
     let site_url: String = site.config.absolute_url("/").into();
-    let mut writer = Writer::new_with_indent(Cursor::new(Vec::new()), b' ', 2);
+    let mut writer = Writer::new_with_indent(Cursor::new(Vec::new()), ' ', 2);
 
     writer
         .write_event(quick_xml::events::Event::Decl(BytesDecl::new(
@@ -179,7 +179,7 @@ fn write_atom(site: &Site, entries: &[(&Page<BlogFrontmatter>, &Rendered)]) -> V
 fn write_rss(site: &Site, entries: &[(&Page<BlogFrontmatter>, &Rendered)]) -> Vec<u8> {
     let feed_url: String = site.config.absolute_url("/rss.xml").into();
     let site_url: String = site.config.absolute_url("/").into();
-    let mut writer = Writer::new_with_indent(Cursor::new(Vec::new()), b' ', 2);
+    let mut writer = Writer::new_with_indent(Cursor::new(Vec::new()), ' ', 2);
 
     writer
         .write_event(quick_xml::events::Event::Decl(BytesDecl::new(
