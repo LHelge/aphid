@@ -1,6 +1,6 @@
 use std::io::Cursor;
 
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use quick_xml::Writer;
 use quick_xml::events::{BytesDecl, BytesText};
 
@@ -13,14 +13,14 @@ use crate::markdown::{Rendered, RenderedSite};
 const ATOM_NS: &str = "http://www.w3.org/2005/Atom";
 const DC_NS: &str = "http://purl.org/dc/elements/1.1/";
 
-/// Convert a `NaiveDate` to midnight UTC and format as RFC 3339 (Atom).
-fn rfc3339(date: NaiveDate) -> String {
-    date.and_hms_opt(0, 0, 0).unwrap().and_utc().to_rfc3339()
+/// Format midnight UTC on `date` as RFC 3339 (Atom).
+fn rfc3339(date: Date) -> String {
+    date.strftime("%Y-%m-%dT00:00:00+00:00").to_string()
 }
 
-/// Convert a `NaiveDate` to midnight UTC and format as RFC 2822 (RSS).
-fn rfc2822(date: NaiveDate) -> String {
-    date.and_hms_opt(0, 0, 0).unwrap().and_utc().to_rfc2822()
+/// Format midnight UTC on `date` as RFC 2822 (RSS).
+fn rfc2822(date: Date) -> String {
+    date.strftime("%a, %-d %b %Y 00:00:00 +0000").to_string()
 }
 
 /// Collect the blog entries that should appear in a feed, paired with the
@@ -276,9 +276,20 @@ fn write_rss(site: &Site, entries: &[(&Page<BlogFrontmatter>, &Rendered)]) -> Ve
 mod tests {
     use super::*;
     use crate::content::Slug;
-    use chrono::NaiveDate;
+    use jiff::civil::date;
     use std::collections::HashMap;
     use std::path::PathBuf;
+
+    /// Feed readers compare these strings, so the exact form matters.
+    #[test]
+    fn dates_are_midnight_utc() {
+        assert_eq!(rfc3339(date(2026, 4, 1)), "2026-04-01T00:00:00+00:00");
+        assert_eq!(rfc2822(date(2026, 4, 1)), "Wed, 1 Apr 2026 00:00:00 +0000");
+        assert_eq!(
+            rfc2822(date(2026, 12, 31)),
+            "Thu, 31 Dec 2026 00:00:00 +0000"
+        );
+    }
 
     fn rendered_map(pairs: Vec<(&str, Rendered)>) -> HashMap<Slug, Rendered> {
         pairs
@@ -313,12 +324,7 @@ mod tests {
             .unwrap()
     }
 
-    fn blog_post(
-        slug: &str,
-        title: &str,
-        created: NaiveDate,
-        tags: Vec<&str>,
-    ) -> Page<BlogFrontmatter> {
+    fn blog_post(slug: &str, title: &str, created: Date, tags: Vec<&str>) -> Page<BlogFrontmatter> {
         Page {
             slug: slug.into(),
             body: String::new(),
@@ -379,7 +385,7 @@ mod tests {
         let blog = vec![blog_post(
             "hello",
             "Hello World",
-            NaiveDate::from_ymd_opt(2026, 4, 20).unwrap(),
+            date(2026, 4, 20),
             vec!["rust"],
         )];
         let site = Site::from_parts(test_config(), blog, vec![], vec![]).unwrap();
@@ -403,7 +409,7 @@ mod tests {
         let blog = vec![blog_post(
             "hello",
             "Hello World",
-            NaiveDate::from_ymd_opt(2026, 4, 20).unwrap(),
+            date(2026, 4, 20),
             vec!["rust"],
         )];
         let site = Site::from_parts(test_config(), blog, vec![], vec![]).unwrap();
@@ -426,18 +432,8 @@ mod tests {
         let mut config = test_config();
         config.feed_limit = 1;
         let blog = vec![
-            blog_post(
-                "a",
-                "First",
-                NaiveDate::from_ymd_opt(2026, 4, 20).unwrap(),
-                vec![],
-            ),
-            blog_post(
-                "b",
-                "Second",
-                NaiveDate::from_ymd_opt(2026, 4, 19).unwrap(),
-                vec![],
-            ),
+            blog_post("a", "First", date(2026, 4, 20), vec![]),
+            blog_post("b", "Second", date(2026, 4, 19), vec![]),
         ];
         let site = Site::from_parts(config, blog, vec![], vec![]).unwrap();
         let rendered = rendered_site(
@@ -462,18 +458,8 @@ mod tests {
         let mut config = test_config();
         config.feed_limit = 0;
         let blog = vec![
-            blog_post(
-                "a",
-                "First",
-                NaiveDate::from_ymd_opt(2026, 4, 20).unwrap(),
-                vec![],
-            ),
-            blog_post(
-                "b",
-                "Second",
-                NaiveDate::from_ymd_opt(2026, 4, 19).unwrap(),
-                vec![],
-            ),
+            blog_post("a", "First", date(2026, 4, 20), vec![]),
+            blog_post("b", "Second", date(2026, 4, 19), vec![]),
         ];
         let site = Site::from_parts(config, blog, vec![], vec![]).unwrap();
         let rendered = rendered_site(
@@ -491,12 +477,7 @@ mod tests {
 
     #[test]
     fn escapes_special_characters() {
-        let blog = vec![blog_post(
-            "test",
-            "A & B <C>",
-            NaiveDate::from_ymd_opt(2026, 4, 20).unwrap(),
-            vec![],
-        )];
+        let blog = vec![blog_post("test", "A & B <C>", date(2026, 4, 20), vec![])];
         let site = Site::from_parts(test_config(), blog, vec![], vec![]).unwrap();
         let rendered = rendered_site(
             &site,
@@ -512,12 +493,7 @@ mod tests {
 
     #[test]
     fn absolutizes_relative_urls_in_content() {
-        let blog = vec![blog_post(
-            "links",
-            "Links Post",
-            NaiveDate::from_ymd_opt(2026, 4, 20).unwrap(),
-            vec![],
-        )];
+        let blog = vec![blog_post("links", "Links Post", date(2026, 4, 20), vec![])];
         let site = Site::from_parts(test_config(), blog, vec![], vec![]).unwrap();
         let rendered = rendered_site(
             &site,

@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
-use chrono::NaiveDate;
 use insta::assert_snapshot;
+use jiff::civil::date;
 
 use aphid::config::Config;
 use aphid::content::page::Page;
@@ -23,7 +23,7 @@ fn blog_page(slug: &str, title: &str, body: &str) -> Page<BlogFrontmatter> {
             title: title.into(),
             slug: slug.into(),
             author: "Alice".into(),
-            created: NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
+            created: date(2026, 1, 1),
             updated: None,
             image: None,
             description: None,

@@ -1,6 +1,7 @@
-use chrono::NaiveDate;
+use jiff::civil::Date;
 use pulldown_cmark::{Event, MetadataBlockKind, Options, Parser, Tag, TagEnd};
-use serde::{Deserialize, de::DeserializeOwned};
+use serde::de::{DeserializeOwned, Error as _};
+use serde::{Deserialize, Deserializer};
 
 use crate::Error;
 
@@ -12,8 +13,10 @@ pub struct BlogFrontmatter {
     pub title: String,
     pub slug: String,
     pub author: String,
-    pub created: NaiveDate,
-    pub updated: Option<NaiveDate>,
+    #[serde(deserialize_with = "FrontmatterDate::required")]
+    pub created: Date,
+    #[serde(default, deserialize_with = "FrontmatterDate::optional")]
+    pub updated: Option<Date>,
     pub image: Option<String>,
     /// Short summary shown in blog listings (home page, blog index).
     /// When omitted, listing layouts simply skip the description paragraph.
@@ -38,8 +41,10 @@ pub struct WikiFrontmatter {
     #[serde(default)]
     pub title: String,
     pub category: Option<String>,
-    pub created: Option<NaiveDate>,
-    pub updated: Option<NaiveDate>,
+    #[serde(default, deserialize_with = "FrontmatterDate::optional")]
+    pub created: Option<Date>,
+    #[serde(default, deserialize_with = "FrontmatterDate::optional")]
+    pub updated: Option<Date>,
     #[serde(default)]
     pub tags: Vec<String>,
     /// When `true`, the page is excluded from the build entirely.
@@ -58,6 +63,30 @@ pub struct PageFrontmatter {
     /// (also removes it from the site nav).
     #[serde(default)]
     pub draft: bool,
+}
+
+/// Reads the dates in frontmatter.
+///
+/// jiff's own `Deserialize` is not used because it rejects `2026-1-5` and
+/// accepts a date with a time, dropping the time without a word.
+struct FrontmatterDate;
+
+impl FrontmatterDate {
+    fn parse(text: &str) -> Result<Date, String> {
+        Date::strptime("%Y-%m-%d", text.trim())
+            .map_err(|e| format!("`{text}` is not a date in the form YYYY-MM-DD: {e}"))
+    }
+
+    fn required<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Date, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Self::parse(&text).map_err(D::Error::custom)
+    }
+
+    fn optional<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Date>, D::Error> {
+        Option::<String>::deserialize(deserializer)?
+            .map(|text| Self::parse(&text).map_err(D::Error::custom))
+            .transpose()
+    }
 }
 
 /// Extract YAML frontmatter and markdown body from a source string.
@@ -101,7 +130,7 @@ pub fn parse<F: DeserializeOwned + 'static>(input: &str) -> Result<(F, String), 
 
 #[cfg(test)]
 mod tests {
-    use chrono::NaiveDate;
+    use jiff::civil::date;
 
     use super::*;
 
@@ -123,9 +152,45 @@ Body text here.
         assert_eq!(fm.title, "My Post");
         assert_eq!(fm.slug, "my-post");
         assert_eq!(fm.author, "Alice");
-        assert_eq!(fm.created, NaiveDate::from_ymd_opt(2024, 1, 15).unwrap());
+        assert_eq!(fm.created, date(2024, 1, 15));
         assert!(fm.tags.is_empty());
         assert!(body.starts_with("# Hello"));
+    }
+
+    /// The `created` date of a wiki page with this line in its frontmatter.
+    fn wiki_created(line: &str) -> Result<Option<Date>, Error> {
+        parse::<WikiFrontmatter>(&format!("---\ntitle: T\n{line}\n---\n\nBody\n"))
+            .map(|(fm, _)| fm.created)
+    }
+
+    #[test]
+    fn dates_may_leave_out_zero_padding_and_be_quoted() {
+        for line in [
+            "created: 2024-01-05",
+            "created: 2024-1-5",
+            "created: \"2024-01-05\"",
+        ] {
+            assert_eq!(wiki_created(line).unwrap(), Some(date(2024, 1, 5)));
+        }
+    }
+
+    #[test]
+    fn an_optional_date_may_be_empty_or_missing() {
+        assert_eq!(wiki_created("created:").unwrap(), None);
+        assert_eq!(wiki_created("tags: []").unwrap(), None);
+    }
+
+    #[test]
+    fn anything_but_a_date_is_an_error() {
+        for line in [
+            "created: 2024-01-15T10:30:00",
+            "created: 2024-01-15 10:30",
+            "created: 2024-02-30",
+            "created: 15/01/2024",
+        ] {
+            let error = wiki_created(line).unwrap_err().to_string();
+            assert!(error.contains("YYYY-MM-DD"), "{line}: {error}");
+        }
     }
 
     #[test]

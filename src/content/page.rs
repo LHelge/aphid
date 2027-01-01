@@ -133,7 +133,7 @@ impl Ord for Page<BlogFrontmatter> {
 
 #[cfg(test)]
 mod tests {
-    use chrono::NaiveDate;
+    use jiff::civil::date;
 
     use super::*;
 
@@ -146,7 +146,7 @@ mod tests {
                 title: "Test Post".into(),
                 slug: slug.into(),
                 author: "Alice".into(),
-                created: NaiveDate::from_ymd_opt(2024, 1, 1).unwrap(),
+                created: date(2024, 1, 1),
                 updated: None,
                 image: None,
                 description: None,
