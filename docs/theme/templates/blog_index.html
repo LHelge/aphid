@@ -27,7 +27,7 @@
         {% if featured.description %}<p class="post-featured-excerpt">{{ featured.description }}</p>{% endif %}
       </article>
 
-      {% for post in posts | slice(start=1) %}
+      {% for post in posts[1:] %}
       {% include "_post_card_compact.html" %}
       {% endfor %}
     {% else %}

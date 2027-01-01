@@ -47,7 +47,7 @@ description = "Optional description."
 
 # Templates
 
-Templates use [Tera](https://keats.github.io/tera/) syntax — a Jinja2-style engine. The typical pattern is a `base.html` layout that other templates extend:
+Templates use [Tera 2](https://keats.github.io/tera/) syntax — a Jinja2-style engine. The typical pattern is a `base.html` layout that other templates extend:
 
 ```html
 {# base.html #}
@@ -70,6 +70,41 @@ Templates use [Tera](https://keats.github.io/tera/) syntax — a Jinja2-style en
 ```
 
 The `content` variable holds rendered HTML — always use the `| safe` filter to prevent double-escaping.
+
+## Extra filters and functions
+
+aphid adds these to the ones built into Tera:
+
+| Name | Kind | Example |
+|------|------|---------|
+| `date` | filter | `{{ created \| date(format="%B %-d, %Y") }}`. Add `locale="sv"` for a localized date, with a [UTS-35 pattern](https://unicode.org/reports/tr35/tr35-dates.html#Date_Field_Symbol_Table) such as `format="d MMMM y"` |
+| `now` | function | `{{ now() \| date(format="%Y") }}`, in UTC unless you pass `timezone="Europe/Stockholm"` |
+| `json_encode` | filter | `{{ tags \| json_encode \| safe }}` |
+| `slugify` | filter | `{{ title \| slugify }}` |
+| `striptags`, `spaceless` | filter | `{{ content \| striptags }}` |
+| `urlencode`, `urlencode_strict` | filter | `{{ title \| urlencode }}`; the strict one also encodes `/` |
+| `filesizeformat` | filter | `{{ 1500000 \| filesizeformat }}` gives `1.43 MiB` |
+| `get_random` | function | `{{ get_random(start=0, end=10) }}` |
+| `matching` | test | `{% if title is matching(pat="^Draft") %}` |
+
+## Themes written for Tera 1
+
+aphid 0.8 and earlier used Tera 1. Most templates work unchanged, but a theme that uses one of these needs an edit. aphid stops with an error that names the template and the line, or renders the page differently where noted.
+
+| Tera 1 | Tera 2 |
+|--------|--------|
+| `posts \| slice(end=3)`, `posts \| slice(start=1)` | `posts[:3]`, `posts[1:]` |
+| `a \| concat(with=b)` | `[...a, ...b]` |
+| `posts.0` | `posts[0]` |
+| `{% macro %}` and `{% import %}` | [Components](https://github.com/Keats/tera/blob/master/MIGRATION.md#components) |
+| `{% if author.name %}` where `author` may be undefined | `{% if author?.name %}`, or test `author` first |
+| `{% include "x.html" ignore missing %}` | Not available |
+| `text \| truncate` | `text \| truncate(length=255)` |
+| `{% if title is matching("^Draft") %}` | `{% if title is matching(pat="^Draft") %}`. Every test takes named arguments now |
+| `filesizeformat` writes `1.43 MB` | Writes `1.43 MiB` |
+| Escaped text writes `/` as `&#x2F;` | Writes `/`. Browsers show the same |
+
+Tera's [migration guide](https://github.com/Keats/tera/blob/master/MIGRATION.md) has the full list, including filters that were renamed.
 
 ## Variables available in every template
 
@@ -140,7 +175,7 @@ Renders the site root (`/index.html`). Receives the post list plus an optional r
 | `posts` | list | All blog posts — see the post entry shape below |
 | `home` | object? | Present when `content/home.md` exists. Has `content` (string, the rendered HTML — pass through `\| safe`). |
 | `contains_mermaid` | bool | `true` when `home.md` contains at least one ` ```mermaid ` block. See [Mermaid diagrams](#mermaid-diagrams) |
-| `popular_tags` | list | Every tag used across blog and wiki content, sorted by descending count then ascending name. Each entry has `name`, `slug`, and `count`. Counts match the `/tags/` index. Slice with `\| slice(end=N)` in Tera if you want a top-N cloud. |
+| `popular_tags` | list | Every tag used across blog and wiki content, sorted by descending count then ascending name. Each entry has `name`, `slug`, and `count`. Counts match the `/tags/` index. Write `popular_tags[:N]` if you want a top-N cloud. |
 
 ## blog_index.html
 

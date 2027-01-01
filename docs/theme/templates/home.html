@@ -94,7 +94,7 @@ page_title %} {% block content %}
         <h2 class="section-title">Latest from the blog</h2>
         <a href="/blog/" class="section-more">All posts →</a>
     </div>
-    {% for post in posts | slice(end=3) %}
+    {% for post in posts[:3] %}
     <article class="post-card{% if not post.image %} post-card-no-image{% endif %}">
         {% if post.image %}
         <img src="{{ post.image }}" alt="" class="post-card-image">
