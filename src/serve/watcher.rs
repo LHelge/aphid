@@ -97,7 +97,7 @@ impl ContentWatcher {
                                 start.elapsed().as_millis()
                             );
                         }
-                        Err(e) => tracing::error!("rebuild failed: {e}"),
+                        Err(e) => tracing::error!("rebuild failed: {}", e.report()),
                     }
                 }
             }

@@ -56,3 +56,34 @@ pub enum Error {
     #[error("failed to generate favicon from '{}': {reason}", path.display())]
     Favicon { path: PathBuf, reason: String },
 }
+
+impl Error {
+    /// The whole message for a person to read. `Display` leaves out what is
+    /// wrong with the file that [`Error::LoadPage`] and [`Error::ThemeLoad`]
+    /// name; this adds it.
+    pub fn report(&self) -> String {
+        match self {
+            Self::LoadPage { source, .. } | Self::ThemeLoad { source, .. } => {
+                format!("{self}: {}", source.report())
+            }
+            _ => self.to_string(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn report_names_the_file_and_the_problem() {
+        let error = Error::LoadPage {
+            path: PathBuf::from("content/wiki/a.md"),
+            source: Box::new(Error::MissingFrontmatter),
+        };
+        assert_eq!(
+            error.report(),
+            "failed to load content/wiki/a.md: missing YAML frontmatter"
+        );
+    }
+}

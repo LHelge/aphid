@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use tera::Tera;
+use tera_contrib::{dates, filesize_format, json, rand, regex, slug, urlencode};
 
 use crate::Error;
 use crate::config::Config;
@@ -90,24 +91,9 @@ impl std::fmt::Debug for Theme {
 
 impl Default for Theme {
     fn default() -> Self {
-        let mut tera = Tera::default();
-        let templates = [
-            ("base.html", DEFAULT_BASE),
-            ("home.html", DEFAULT_HOME),
-            ("blog_post.html", DEFAULT_BLOG_POST),
-            ("blog_index.html", DEFAULT_BLOG_INDEX),
-            ("wiki_page.html", DEFAULT_WIKI_PAGE),
-            ("wiki_index.html", DEFAULT_WIKI_INDEX),
-            ("page.html", DEFAULT_PAGE),
-            ("tag.html", DEFAULT_TAG),
-            ("tags_index.html", DEFAULT_TAGS_INDEX),
-            ("pagination.html", DEFAULT_PAGINATION),
-            ("404.html", DEFAULT_404),
-        ];
-        for (name, content) in templates {
-            tera.add_raw_template(name, content)
-                .unwrap_or_else(|e| panic!("embedded template {name} failed to parse: {e}"));
-        }
+        let mut tera = Self::engine();
+        tera.add_raw_templates(DEFAULT_TEMPLATES.iter().copied())
+            .unwrap_or_else(|e| panic!("embedded templates failed to parse: {e}"));
 
         Self {
             meta: ThemeMeta {
@@ -123,6 +109,28 @@ impl Default for Theme {
 }
 
 impl Theme {
+    /// A Tera instance with every filter, test and function a theme can use.
+    /// Tera checks these names when it loads a template, so they have to be
+    /// registered first.
+    ///
+    /// tera-contrib holds what Tera 1 had built in. They keep their Tera 1
+    /// names here, so that themes written for it still work.
+    fn engine() -> Tera {
+        let mut tera = Tera::default();
+        tera.register_filter("date", dates::date);
+        tera.register_filter("filesizeformat", filesize_format::filesize_format);
+        tera.register_filter("json_encode", json::json_encode);
+        tera.register_filter("slugify", slug::slug);
+        tera.register_filter("spaceless", regex::spaceless);
+        tera.register_filter("striptags", regex::striptags);
+        tera.register_filter("urlencode", urlencode::urlencode);
+        tera.register_filter("urlencode_strict", urlencode::urlencode_strict);
+        tera.register_test("matching", regex::Matching::default());
+        tera.register_function("get_random", rand::get_random);
+        tera.register_function("now", dates::now);
+        tera
+    }
+
     /// Pick the theme implied by a [`Config`]: load from `config.theme_dir`
     /// when set, otherwise fall back to the embedded default theme.
     pub fn load(config: &Config) -> Result<Self, Error> {
@@ -159,10 +167,12 @@ impl Theme {
                 "theme path contains non-UTF-8 characters",
             ))),
         })?;
-        let tera = Tera::new(glob_str).map_err(|e| Error::ThemeLoad {
-            path: path.to_path_buf(),
-            source: Box::new(Error::Tera(e)),
-        })?;
+        let mut tera = Self::engine();
+        tera.load_from_glob(glob_str)
+            .map_err(|e| Error::ThemeLoad {
+                path: path.to_path_buf(),
+                source: Box::new(Error::Tera(e)),
+            })?;
 
         let static_path = path.join("static");
         let static_dir = if static_path.is_dir() {
@@ -224,7 +234,7 @@ impl Theme {
     fn validate(&self) -> Result<(), Error> {
         let missing: Vec<String> = REQUIRED_TEMPLATES
             .iter()
-            .filter(|name| self.tera.get_template(name).is_err())
+            .filter(|name| !self.tera.contains_template(name))
             .map(|name| (*name).to_owned())
             .collect();
 
@@ -354,6 +364,54 @@ description = "A test theme."
         assert!(!theme.embedded_static.is_empty());
         // All required templates are present
         theme.validate().unwrap();
+    }
+
+    /// Renders `template` as the home page of a theme on disk.
+    fn render_home(template: &str) -> Result<String, Error> {
+        let dir = TempDir::new().unwrap();
+        write_theme_toml(dir.path());
+        write_all_templates(dir.path());
+        write_file(&dir.path().join("templates/home.html"), template);
+        let mut context = tera::Context::new();
+        context.insert("created", "2026-01-05");
+        Ok(Theme::from_dir(dir.path())?
+            .tera
+            .render("home.html", &context)?)
+    }
+
+    /// Tera 2 moved these to tera-contrib, partly under new names.
+    #[test]
+    fn what_tera_1_had_built_in_still_works() {
+        for (template, expected) in [
+            (
+                r#"{{ created | date(format="%B %-d, %Y") }}"#,
+                "January 5, 2026",
+            ),
+            (r#"{{ now() | date(format="%Y") | length }}"#, "4"),
+            (r#"{{ "Hello World" | slugify }}"#, "hello-world"),
+            (r#"{{ "<b>x</b>" | striptags }}"#, "x"),
+            (
+                r#"{{ "<p> <b>x</b></p>" | spaceless | safe }}"#,
+                "<p><b>x</b></p>",
+            ),
+            (r#"{{ "a b/c" | urlencode }}"#, "a%20b/c"),
+            (r#"{{ "a b/c" | urlencode_strict }}"#, "a%20b%2Fc"),
+            (r#"{{ [1, 2] | json_encode | safe }}"#, "[1,2]"),
+            (r#"{{ 1000 | filesizeformat }}"#, "1000 B"),
+            (r#"{{ get_random(start=1, end=2) }}"#, "1"),
+            (r#"{{ created is matching(pat="^2026") }}"#, "true"),
+        ] {
+            assert_eq!(render_home(template).unwrap(), expected, "{template}");
+        }
+    }
+
+    #[test]
+    fn a_theme_error_names_the_template_and_the_problem() {
+        let report = render_home("{{ created | no_such_filter }}")
+            .unwrap_err()
+            .report();
+        assert!(report.contains("home.html:1"), "{report}");
+        assert!(report.contains("no_such_filter"), "{report}");
     }
 
     #[test]

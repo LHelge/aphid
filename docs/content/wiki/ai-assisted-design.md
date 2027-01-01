@@ -65,6 +65,11 @@ Templates use Tera — a Jinja2-style engine. Key syntax:
 - `{% if condition %}...{% elif %}...{% else %}...{% endif %}` — conditionals
 - `{# comment #}` — comments
 
+aphid uses Tera 2. Write `list[0]` and `list[:3]` (there is no `list.0` and no `slice`
+filter), and components instead of macros. `{% if x %}` is fine when `x` is undefined, but
+`{% if x.y %}` is an error then: test `x` first, or write `x?.y`. Format a date with
+`{{ created | date(format="%B %-d, %Y") }}`.
+
 The standard pattern is a `base.html` layout that all other templates extend.
 
 ## Global variables (available in every template)
@@ -127,7 +132,7 @@ Renders the site root (`/index.html`).
 | `posts` | list | All blog posts (see post entry shape below) |
 | `home` | object? | Present when `content/home.md` exists; has `content` (rendered HTML — use `\| safe`) |
 | `contains_mermaid` | bool | True if any rendered block uses Mermaid |
-| `popular_tags` | list | All tags across blog and wiki, sorted by descending count then ascending name. Each entry has `name`, `slug`, `count`. Counts match `/tags/`. Slice with `\| slice(end=N)` for top-N. |
+| `popular_tags` | list | All tags across blog and wiki, sorted by descending count then ascending name. Each entry has `name`, `slug`, `count`. Counts match `/tags/`. Use `popular_tags[:N]` for top-N. |
 
 ## blog_post.html
 
