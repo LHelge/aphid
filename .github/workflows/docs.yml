@@ -37,11 +37,11 @@ jobs:
       packages: write   # push to ghcr with GITHUB_TOKEN
       id-token: write   # request an OIDC token for hoster
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - uses: dtolnay/rust-toolchain@29eef336d9b2848a0b548edc03f92a220660cdb8 # stable
 
-      - uses: Swatinem/rust-cache@c19371144df3bb44fab255c43d04cbc2ab54d1c4 # v2.9.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Build docs with aphid
         run: cargo run --release -- --config docs/aphid.toml build --output docs/dist --precompress
@@ -80,7 +80,7 @@ jobs:
       # requests a fresh OIDC token per attempt and links the deployment in the
       # step summary.
       - name: Deploy to hoster
-        uses: LHelge/hoster/actions/deploy@09c825566317517bb242934505d45ef2f2e91cc5 # main, ahead of v0.8.0
+        uses: LHelge/hoster/actions/deploy@96693a984d35c3a623991a83512134cef638e0d0 # v0.16.0
         with:
           url: https://hoster.lhelge.se
           stack: ${{ env.STACK }}
